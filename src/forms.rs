@@ -2,6 +2,8 @@ use std::{collections::BTreeMap, ffi::c_void, ptr::null_mut, slice};
 
 use pdfium_render::prelude::*;
 
+mod appearance;
+
 use crate::{
     chrome::Message,
     pdf::{Point, Result},
@@ -184,6 +186,11 @@ pub fn apply(
         };
         if !bindings.is_true(bindings.FPDF_SaveAsCopy(document, &mut writer.base, 0)) {
             return Err(edit_error().into());
+        }
+        if let Ok(Some(styled)) =
+            appearance::restore(source, &writer.bytes, &context.pages, bindings)
+        {
+            return Ok(styled);
         }
         Ok(writer.bytes)
     })();

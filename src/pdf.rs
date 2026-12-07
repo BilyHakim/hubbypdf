@@ -997,6 +997,19 @@ mod tests {
         ])
     }
 
+    fn field_appearance(path: &Path, name: &[u8]) -> Result<Vec<u8>> {
+        let pdf = lopdf::Document::load(path)?;
+        let field = pdf
+            .objects
+            .values()
+            .filter_map(|obj| obj.as_dict().ok())
+            .find(|dict| dict.get(b"T").and_then(lopdf::Object::as_str).ok() == Some(name))
+            .unwrap();
+        let ap = pdf.get_dict_in_dict(field, b"AP")?;
+        let (_, normal) = pdf.dereference(ap.get(b"N")?)?;
+        Ok(normal.as_stream()?.get_plain_content()?)
+    }
+
     fn date_roundtrip(engine: &'static Pdfium, source: &Path, output: &Path) -> Result<()> {
         let mut doc = Document::open(engine, source.to_owned())?;
         let date = doc.pdf.with_page(0, |page| {
@@ -1036,21 +1049,76 @@ mod tests {
             fields.get("f_period_end").and_then(|v| v.as_deref()),
             Some("15-Nov-2026")
         );
-        let saved_pdf = lopdf::Document::load(output)?;
-        let date = saved_pdf
-            .objects
-            .values()
-            .filter_map(|obj| obj.as_dict().ok())
-            .find(|dict| dict.get(b"T").and_then(lopdf::Object::as_str).ok() == Some(b"date_2"))
-            .unwrap();
-        let ap = saved_pdf.get_dict_in_dict(date, b"AP")?;
-        let (_, normal) = saved_pdf.dereference(ap.get(b"N")?)?;
-        let appearance = normal.as_stream()?.get_plain_content()?;
+        let appearance = field_appearance(output, b"date_2")?;
         assert!(
             appearance
                 .windows(b"15-Nov-2026".len())
                 .any(|text| text == b"15-Nov-2026")
         );
+        Ok(())
+    }
+
+    fn trip_style_roundtrip(engine: &'static Pdfium, source: &Path, output: &Path) -> Result<()> {
+        let mut doc = Document::open(engine, source.to_owned())?;
+        for (name, value) in [
+            ("rem_2", forms::Value::Choice(2)),
+            ("total_2", forms::Value::Text("180000".into())),
+        ] {
+            let index = doc.pdf.with_page(0, |page| {
+                Ok(page
+                    .annotations()
+                    .iter()
+                    .position(|annot| {
+                        annot
+                            .as_form_field()
+                            .and_then(|field| field.name())
+                            .as_deref()
+                            == Some(name)
+                    })
+                    .unwrap())
+            })?;
+            doc.fill(index, value)?;
+        }
+        let edited = doc.render(1390, 1966)?;
+        doc.save_copy(output)?;
+        let saved = Document::open(engine, output.to_owned())?;
+        assert_eq!(saved.render(1390, 1966)?.bytes, edited.bytes);
+        for (name, label) in [
+            (b"rem_2".as_slice(), "Travel Time"),
+            (b"total_2", "Rp 180,000.00"),
+        ] {
+            let original = field_appearance(source, name)?;
+            let updated = field_appearance(output, name)?;
+            let original = lopdf::content::Content::decode(&original)?.operations;
+            let updated = lopdf::content::Content::decode(&updated)?.operations;
+            let original_frame: Vec<_> = original
+                .iter()
+                .take_while(|op| op.operator != "BMC")
+                .collect();
+            let updated_frame: Vec<_> = updated
+                .iter()
+                .take_while(|op| op.operator != "BMC")
+                .collect();
+            assert!(!original_frame.is_empty());
+            assert_eq!(original_frame.len(), updated_frame.len());
+            for (original, updated) in original_frame.into_iter().zip(updated_frame) {
+                assert_eq!(original.operator, updated.operator);
+                assert_eq!(original.operands, updated.operands);
+            }
+            assert!(
+                updated.iter().any(|op| op.operator == "Tj"
+                    && op.operands[0].as_str().ok() == Some(label.as_bytes()))
+            );
+            if name == b"rem_2" {
+                let left = updated
+                    .iter()
+                    .find(|op| op.operator == "Td")
+                    .unwrap()
+                    .operands[0]
+                    .as_float()?;
+                assert!((84.0..88.0).contains(&left));
+            }
+        }
         Ok(())
     }
 
@@ -1096,7 +1164,9 @@ mod tests {
         fs::write(&dates, date_fixture())?;
         date_roundtrip(engine, &dates, &work.join("acroform-dates-filled.pdf"))?;
         if let Some(sample) = std::env::var_os("HUBBYPDF_TEST_TRIP_ALLOWANCE") {
-            date_roundtrip(engine, Path::new(&sample), &work.join("trip-filled.pdf"))?;
+            let sample = Path::new(&sample);
+            date_roundtrip(engine, sample, &work.join("trip-filled.pdf"))?;
+            trip_style_roundtrip(engine, sample, &work.join("trip-style.pdf"))?;
         }
         if let Some(sample) = std::env::var_os("HUBBYPDF_TEST_FORM") {
             form_roundtrip(
