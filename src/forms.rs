@@ -1,4 +1,4 @@
-use std::{ffi::c_void, slice};
+use std::{collections::BTreeMap, ffi::c_void, ptr::null_mut, slice};
 
 use pdfium_render::prelude::*;
 
@@ -93,6 +93,39 @@ fn edit_error() -> Message {
     ))
 }
 
+// Keep authored appearances, including formatted dates and currency, when PDFium loads widgets.
+pub fn preserve_appearances(source: Vec<u8>) -> lopdf::Result<Option<Vec<u8>>> {
+    use lopdf::{Document, IncrementalDocument, Object};
+
+    let document = Document::load_mem(&source)?;
+    let catalog = document.catalog()?;
+    let form = document.get_dict_in_dict(catalog, b"AcroForm")?;
+    if !form
+        .get(b"NeedAppearances")
+        .and_then(Object::as_bool)
+        .unwrap_or(false)
+    {
+        return Ok(None);
+    }
+    let form_ref = catalog.get(b"AcroForm")?.as_reference().ok();
+    let id = match form_ref {
+        Some(id) => id,
+        None => document.trailer.get(b"Root")?.as_reference()?,
+    };
+    let mut update = IncrementalDocument::create_from(source, document);
+    update.opt_clone_object_to_new_document(id)?;
+    let dict = update.new_document.get_object_mut(id)?.as_dict_mut()?;
+    let form = if form_ref.is_some() {
+        dict
+    } else {
+        dict.get_mut(b"AcroForm")?.as_dict_mut()?
+    };
+    form.remove(b"NeedAppearances");
+    let mut bytes = Vec::new();
+    update.save_to(&mut bytes)?;
+    Ok(Some(bytes))
+}
+
 // pdfium-render exposes read-only widget metadata but keeps the form handle private.
 pub fn apply(
     bindings: &dyn PdfiumLibraryBindings,
@@ -103,18 +136,31 @@ pub fn apply(
     if document.is_null() {
         return Err(edit_error().into());
     }
-    let mut info: FPDF_FORMFILLINFO = unsafe { std::mem::zeroed() };
-    info.version = 1;
-    let form = bindings.FPDFDOC_InitFormFillEnvironment(document, &mut info);
+    let mut context = FormContext {
+        info: unsafe { std::mem::zeroed() },
+        bindings,
+        pages: BTreeMap::new(),
+        current_page: null_mut(),
+    };
+    context.info.version = 2;
+    context.info.xfa_disabled = 1;
+    let mut javascript = unsafe { std::mem::zeroed() };
+    context.info.m_pJsPlatform = &raw mut javascript;
+    unsafe { (*context.info.m_pJsPlatform).version = 2 };
+    context.info.FFI_GetPage = Some(get_page);
+    context.info.FFI_GetCurrentPage = Some(get_current_page);
+    let info = (&raw mut context).cast::<FPDF_FORMFILLINFO>();
+    let form = bindings.FPDFDOC_InitFormFillEnvironment(document, info);
     let result = (|| -> Result<Vec<u8>> {
         if form.is_null() {
             return Err(edit_error().into());
         }
         for (index, widget, value) in changes {
-            let page = bindings.FPDF_LoadPage(document, i32::from(index));
+            let page = unsafe { get_page(info, document, i32::from(index)) };
             if page.is_null() {
                 return Err(edit_error().into());
             }
+            unsafe { (*info.cast::<FormContext<'_>>()).current_page = page };
             bindings.FORM_OnAfterLoadPage(page, form);
             let annot = bindings.FPDFPage_GetAnnot(page, i32::try_from(widget).unwrap_or(-1));
             let changed = if annot.is_null() {
@@ -125,8 +171,6 @@ pub fn apply(
                 bindings.FPDFPage_CloseAnnot(annot);
                 changed
             };
-            bindings.FORM_OnBeforeClosePage(page, form);
-            bindings.FPDF_ClosePage(page);
             if !changed {
                 return Err(edit_error().into());
             }
@@ -144,10 +188,48 @@ pub fn apply(
         Ok(writer.bytes)
     })();
     if !form.is_null() {
+        let pages: Vec<_> = context.pages.values().copied().collect();
+        for page in pages {
+            bindings.FORM_OnBeforeClosePage(page, form);
+            bindings.FPDF_ClosePage(page);
+        }
         bindings.FPDFDOC_ExitFormFillEnvironment(form);
     }
     bindings.FPDF_CloseDocument(document);
     result
+}
+
+#[repr(C)]
+struct FormContext<'a> {
+    info: FPDF_FORMFILLINFO,
+    bindings: &'a dyn PdfiumLibraryBindings,
+    pages: BTreeMap<i32, FPDF_PAGE>,
+    current_page: FPDF_PAGE,
+}
+
+impl FormContext<'_> {
+    fn page(&mut self, document: FPDF_DOCUMENT, index: i32) -> FPDF_PAGE {
+        if let Some(&page) = self.pages.get(&index) {
+            return page;
+        }
+        let page = self.bindings.FPDF_LoadPage(document, index);
+        if !page.is_null() {
+            self.pages.insert(index, page);
+        }
+        page
+    }
+}
+
+unsafe extern "C" fn get_page(
+    info: *mut FPDF_FORMFILLINFO,
+    document: FPDF_DOCUMENT,
+    index: i32,
+) -> FPDF_PAGE {
+    unsafe { (&mut *info.cast::<FormContext<'_>>()).page(document, index) }
+}
+
+unsafe extern "C" fn get_current_page(info: *mut FPDF_FORMFILLINFO, _: FPDF_DOCUMENT) -> FPDF_PAGE {
+    unsafe { (*info.cast::<FormContext<'_>>()).current_page }
 }
 
 fn apply_value(

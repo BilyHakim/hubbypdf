@@ -75,7 +75,7 @@ try {
     # Keep the product code stable on rebuilds and distinct for each release.
     $productCode = '2D8E53A5-4D55-4C0D-BF0E-485A{0:X2}{1:X2}{2:X4}' -f
         $msiVersion.Major, $msiVersion.Minor, $msiVersion.Build
-    $licenses = (Resolve-Path -LiteralPath 'vendor/pdfium/licenses').Path
+    $licenses = (Resolve-Path -LiteralPath (Join-Path $payload 'licenses')).Path
     $licenseSource = Join-Path $work 'PdfiumLicenses.wxs'
     $objectDirectory = $work + '\'
     Invoke-BuildTool $heat @('dir', $licenses, '-nologo', '-ag', '-srd', '-sfrag', '-scom', '-sreg',

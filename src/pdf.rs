@@ -120,6 +120,7 @@ pub struct Document {
     pub index: u16,
     engine: &'static Pdfium,
     original: File,
+    form_source: Option<Vec<u8>>,
     edits: Vec<(u16, Edit, u64)>,
     next_revision: u64,
     saved_revision: u64,
@@ -131,17 +132,39 @@ impl Document {
             .read(true)
             .share_mode((FILE_SHARE_READ | FILE_SHARE_DELETE).0)
             .open(&source)?;
-        let pdf = engine.load_pdf_from_reader(original.try_clone()?, None)?;
+        let mut pdf = engine.load_pdf_from_reader(original.try_clone()?, None)?;
         if pdf.pages().is_empty() {
             return Err(
                 Message(("PDF ini tidak berisi halaman.", "This PDF has no pages.")).into(),
             );
         }
+        let form_source = if pdf
+            .form()
+            .is_some_and(|form| form.form_type() == PdfFormType::Acrobat)
+        {
+            let mut file = original.try_clone()?;
+            let mut bytes = Vec::new();
+            file.seek(SeekFrom::Start(0))?;
+            file.read_to_end(&mut bytes)?;
+            let prepared = forms::preserve_appearances(bytes).ok().flatten();
+            if let Some(bytes) = &prepared
+                && let Ok(view) = engine.load_pdf_from_byte_vec(bytes.clone(), None)
+                && view.pages().len() == pdf.pages().len()
+            {
+                pdf = view;
+                prepared
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         Ok(Self {
             link_page: None,
             pdf: EditablePdf::new(pdf),
             engine,
             original,
+            form_source,
             source,
             index: 0,
             edits: Vec::new(),
@@ -202,6 +225,7 @@ impl Document {
             .set_format(PdfBitmapFormat::BGRx)
             .set_reverse_byte_order(false)
             .use_lcd_text_rendering(true)
+            .highlight_all_form_fields(PdfColor::new(109, 151, 216, 26))
     }
 
     #[cfg(test)]
@@ -724,10 +748,17 @@ impl Document {
         let mut original = self.original.try_clone()?;
         let rebuilt = if form_changes.peek().is_some() {
             let mut bytes = Vec::new();
-            original.seek(SeekFrom::Start(0))?;
-            original.read_to_end(&mut bytes)?;
-            let filled = forms::apply(self.engine.bindings(), &bytes, form_changes)?;
+            let source = if let Some(source) = &self.form_source {
+                source
+            } else {
+                original.seek(SeekFrom::Start(0))?;
+                original.read_to_end(&mut bytes)?;
+                &bytes
+            };
+            let filled = forms::apply(self.engine.bindings(), source, form_changes)?;
             self.engine.load_pdf_from_byte_vec(filled, None)?
+        } else if let Some(source) = &self.form_source {
+            self.engine.load_pdf_from_byte_vec(source.clone(), None)?
         } else {
             self.engine.load_pdf_from_reader(original, None)?
         };
@@ -954,6 +985,75 @@ mod tests {
         ])
     }
 
+    fn date_fixture() -> Vec<u8> {
+        pdf_fixture(&[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R] /CO [6 0 R] /NeedAppearances true /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 7 0 R >> >> >> >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 500] /Resources << >> /Annots [5 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 500] /Resources << >> /Annots [6 0 R] >>",
+            r#"<< /Subtype /Widget /Rect [50 400 280 430] /P 3 0 R /FT /Tx /T (date_2) /V (15-10-2026) /F 4 /AA << /F << /S /JavaScript /JS (AFDate_FormatEx\("dd-mmm-yyyy"\);) >> >> >>"#,
+            r#"<< /Subtype /Widget /Rect [50 400 280 430] /P 4 0 R /FT /Tx /T (f_period_end) /Ff 1 /V (15-Oct-2026) /F 4 /AA << /C << /S /JavaScript /JS (event.value=util.printd\("dd-mmm-yyyy",util.scand\("dd-mm-yyyy",this.getField\("date_2"\).valueAsString\)\);) >> >> >>"#,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ])
+    }
+
+    fn date_roundtrip(engine: &'static Pdfium, source: &Path, output: &Path) -> Result<()> {
+        let mut doc = Document::open(engine, source.to_owned())?;
+        let date = doc.pdf.with_page(0, |page| {
+            Ok(page
+                .annotations()
+                .iter()
+                .position(|annot| {
+                    annot
+                        .as_form_field()
+                        .and_then(|field| field.name())
+                        .as_deref()
+                        == Some("date_2")
+                })
+                .unwrap())
+        })?;
+        let before = doc.render(420, 594)?.bytes;
+        doc.fill(date, forms::Value::Text("15-11-2026".into()))?;
+        assert_ne!(doc.render(420, 594)?.bytes, before);
+        doc.undo()?;
+        assert_eq!(doc.render(420, 594)?.bytes, before);
+        doc.fill(date, forms::Value::Text("15-11-2026".into()))?;
+        let rendered = doc.render(420, 594)?.bytes;
+        doc.save_copy(output)?;
+        let saved = Document::open(engine, output.to_owned())?;
+        assert_eq!(saved.render(420, 594)?.bytes, rendered);
+        let fields = saved
+            .pdf
+            .document
+            .form()
+            .unwrap()
+            .field_values(saved.pdf.document.pages());
+        assert_eq!(
+            fields.get("date_2").and_then(|v| v.as_deref()),
+            Some("15-11-2026")
+        );
+        assert_eq!(
+            fields.get("f_period_end").and_then(|v| v.as_deref()),
+            Some("15-Nov-2026")
+        );
+        let saved_pdf = lopdf::Document::load(output)?;
+        let date = saved_pdf
+            .objects
+            .values()
+            .filter_map(|obj| obj.as_dict().ok())
+            .find(|dict| dict.get(b"T").and_then(lopdf::Object::as_str).ok() == Some(b"date_2"))
+            .unwrap();
+        let ap = saved_pdf.get_dict_in_dict(date, b"AP")?;
+        let (_, normal) = saved_pdf.dereference(ap.get(b"N")?)?;
+        let appearance = normal.as_stream()?.get_plain_content()?;
+        assert!(
+            appearance
+                .windows(b"15-Nov-2026".len())
+                .any(|text| text == b"15-Nov-2026")
+        );
+        Ok(())
+    }
+
     fn link_fixture() -> Vec<u8> {
         pdf_fixture(&[
             "<< /Type /Catalog /Pages 2 0 R /Dests << /chapter [4 0 R /XYZ 0 500 0] >> >>",
@@ -982,7 +1082,7 @@ mod tests {
     fn edit_render_undo_and_save_copy() -> Result<()> {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
         let engine = Box::leak(Box::new(crate::load_pdfium(
-            &folder.join("vendor/pdfium/bin"),
+            &folder.join("vendor/pdfium-v8/bin"),
             crate::chrome::Language::Indonesian,
         )?));
         let work = folder.join("target/pdf-smoke");
@@ -992,6 +1092,12 @@ mod tests {
         let links = work.join("toc.pdf");
         fs::write(&links, link_fixture())?;
         form_roundtrip(engine, &form, &work.join("acroform-filled.pdf"))?;
+        let dates = work.join("acroform-dates.pdf");
+        fs::write(&dates, date_fixture())?;
+        date_roundtrip(engine, &dates, &work.join("acroform-dates-filled.pdf"))?;
+        if let Some(sample) = std::env::var_os("HUBBYPDF_TEST_TRIP_ALLOWANCE") {
+            date_roundtrip(engine, Path::new(&sample), &work.join("trip-filled.pdf"))?;
+        }
         if let Some(sample) = std::env::var_os("HUBBYPDF_TEST_FORM") {
             form_roundtrip(
                 engine,
@@ -1117,11 +1223,12 @@ mod tests {
         doc.move_mark(ids, (0.4, 0.0))?;
         assert!(doc.erase_at((0.58, 0.47), tolerance)?);
         assert!(doc.dirty());
-        assert_ne!(rendered.bytes, doc.render(420, 594)?.bytes);
+        let edited = doc.render(420, 594)?.bytes;
+        assert_ne!(rendered.bytes, edited);
         assert!(doc.save_copy(&source).is_err());
         doc.save_copy(&output)?;
         assert!(!doc.dirty());
-        assert_eq!(doc.pdf.document.pages().get(0)?.objects().len(), 0);
+        assert_eq!(doc.render(420, 594)?.bytes, edited);
         assert_eq!(fs::read(source)?, original);
 
         let mut saved = Document::open(engine, output.clone())?;

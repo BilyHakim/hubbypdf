@@ -3,12 +3,13 @@
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
-    $archive = 'pdfium-win-x64.tgz'
-    $vendor = 'vendor/pdfium'
-    $hash = '0B08B606792A6CC593426EFDEFC6622611BCE446D9E0270743846956EA1554CA'
+    $archive = 'target/pdfium-v8-win-x64.tgz'
+    $vendor = 'vendor/pdfium-v8'
+    $hash = '428163FC15DE8B93BA2212D61414538C3A8A4E2F83E9208D0FA6368A5C6331D1'
     if (!(Test-Path -LiteralPath "$vendor/bin/pdfium.dll")) {
         if (!(Test-Path -LiteralPath $archive)) {
-            $url = 'https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7543/pdfium-win-x64.tgz'
+            New-Item -ItemType Directory -Force 'target' | Out-Null
+            $url = 'https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7543/pdfium-v8-win-x64.tgz'
             Invoke-WebRequest -UseBasicParsing $url -OutFile $archive
         }
         if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $hash) {
