@@ -1,6 +1,8 @@
 param(
     [switch]$Test,
-    [string]$WixBin = 'target/wix314'
+    [string]$WixBin = 'target/wix314',
+    [ValidateSet('patch', 'minor', 'major')]
+    [string]$Bump = 'patch'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +34,8 @@ try {
             Select-Object -First 1
     }
     if (!$resourceCompiler) { throw 'Resource compiler Windows SDK (rc.exe) tidak ditemukan.' }
+
+    & ./installer/Update-Version.ps1 -Bump $Bump
 
     $output = (New-Item -ItemType Directory -Force 'target/installer').FullName
     $work = (New-Item -ItemType Directory -Force 'target/installer-build').FullName

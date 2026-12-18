@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-label="HubbyPDF app icon">
+<defs>
+<linearGradient id="tile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E0508A"/><stop offset=".55" stop-color="#B52E6B"/><stop offset="1" stop-color="#741A49"/></linearGradient>
+<linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="230" y1="200" x2="1012" y2="1088"><stop offset="0" stop-color="#FBFAF6"/><stop offset="1" stop-color="#D5ECDC"/></linearGradient>
+<linearGradient id="accent" gradientUnits="userSpaceOnUse" x1="230" y1="200" x2="1012" y2="1088"><stop offset="0" stop-color="#FFD3B0"/><stop offset="1" stop-color="#FFA980"/></linearGradient>
+</defs>
+<rect width="256" height="256" rx="62" fill="url(#tile)"/>
+<rect x="1" y="1" width="254" height="254" rx="61" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="2"/>
+<g transform="scale(.20414) translate(6 -17)">
+<path d="M478 200 L300 200 Q230 200 230 270 V800 Q230 845 272 880 L338 918 Q346 922 346 912 V700 L405 649 Q430 632 452 652 L582 787 Q622 822 662 787 L790 652 Q813 632 836 652 L895 705 Q902 710 910 704 L1000 646 Q1012 639 1012 622 V342 Q1012 334 1006 328 L884 206 Q878 200 868 200 L550 200 Q528 200 528 222 V288 Q528 310 550 310 L856 310 Q878 310 878 332 V628 L848 600 Q800 565 752 602 L645 722 Q622 748 600 722 L492 607 Q440 565 396 602 L346 640 V332 Q346 310 368 310 L478 310 Q500 310 500 288 V222 Q500 200 478 200 Z" fill="url(#mark)" fill-rule="nonzero"/>
+<path d="M415 783 Q410 783 410 790 V930 Q410 962 442 985 L585 1075 Q625 1100 665 1075 L965 885 Q1012 855 1012 800 V682 L655 895 Q625 912 595 895 L418 785 Z" fill="url(#accent)"/>
+<path d="M410 375 H814 M410 445 H814 M410 515 H640" fill="none" stroke="#FBFAF6" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/><path d="M878 200 L1012 334 L878 334 Z" fill="#FFD3B0"/>
+</g>
+</svg>

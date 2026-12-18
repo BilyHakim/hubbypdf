@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod canvas;
+mod changelog;
 mod chrome;
 mod drawing;
 mod forms;
@@ -69,6 +70,7 @@ const MENU_LANGUAGE: u16 = 143;
 const INDONESIAN: u16 = 144;
 const ENGLISH: u16 = 145;
 const PAGE_PICKER: u16 = 146;
+const WHATS_NEW: u16 = 147;
 const FIRST_RECENT_PDF: u16 = 200;
 const FILE_RECENT_POSITION: i32 = 1;
 const MENU_ROW: i32 = 28;
@@ -165,6 +167,7 @@ const FILE_COMMANDS: &[(u16, Label)] = &[
             "&Save a copy…\tCtrl+Shift+S",
         ),
     ),
+    (WHATS_NEW, ("&Riwayat update…", "&Update history…")),
     (EXIT, ("&Keluar", "E&xit")),
 ];
 const VIEW_COMMANDS: &[(u16, Label)] = &[
@@ -1353,6 +1356,10 @@ impl App {
             }
             return Ok(());
         }
+        if id == WHATS_NEW {
+            show_release_notes(hwnd, self.language, &changelog::history(), false);
+            return Ok(());
+        }
         if id == THEME {
             self.dark = !self.dark;
             self.apply_theme(hwnd);
@@ -2065,6 +2072,33 @@ fn show_error(hwnd: HWND, language: Language, error: &(dyn std::error::Error + '
             PCWSTR(message.as_ptr()),
             w!("HubbyPDF"),
             MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+fn show_release_notes(hwnd: HWND, language: Language, notes: &str, updated: bool) {
+    let title = if updated {
+        format!(
+            "{} {}",
+            language.text((
+                "HubbyPDF diperbarui ke versi",
+                "HubbyPDF updated to version"
+            )),
+            changelog::CURRENT
+        )
+    } else {
+        language
+            .text(("Riwayat update HubbyPDF", "HubbyPDF update history"))
+            .into()
+    };
+    let title = wide(&title);
+    let notes = wide(notes);
+    unsafe {
+        MessageBoxW(
+            hwnd,
+            PCWSTR(notes.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONINFORMATION,
         );
     }
 }
@@ -2968,6 +3002,9 @@ fn run(language: Language) -> Result<()> {
         };
         APP.with(|state| *state.borrow_mut() = Some(app));
         let _ = ShowWindow(hwnd, SW_SHOW);
+        if let Some(notes) = changelog::pending_notes() {
+            show_release_notes(hwnd, language, &notes, true);
+        }
         let _ = SetFocus(focus);
         let mut message = MSG::default();
         loop {

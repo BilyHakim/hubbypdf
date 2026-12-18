@@ -4,7 +4,7 @@ Pembaca dan penyunting PDF lokal untuk Windows x64. HubbyPDF menggunakan Rust, k
 
 ## Instalasi di Windows
 
-Jalankan `HubbyPDF-0.1.5-x64.msi` pada Windows 10 atau 11 x64. Untuk memperbarui, tutup HubbyPDF lalu jalankan MSI versi yang lebih baru. Windows Installer akan mengganti versi lama secara otomatis. Installer memerlukan izin administrator dan memasang HubbyPDF ke Program Files, menambahkan shortcut ke Start Menu, serta mendaftarkannya sebagai pembuka PDF.
+Jalankan `HubbyPDF-0.1.6-x64.msi` pada Windows 10 atau 11 x64. Untuk memperbarui, tutup HubbyPDF lalu jalankan MSI versi yang lebih baru. Windows Installer akan mengganti versi lama secara otomatis. Installer memerlukan izin administrator dan memasang HubbyPDF ke Program Files, menambahkan shortcut ke Start Menu, serta mendaftarkannya sebagai pembuka PDF.
 
 Untuk menjadikan HubbyPDF pembuka PDF default, buka **Settings → Apps → Default apps**, cari `.pdf`, lalu pilih **HubbyPDF**. Aplikasi dapat dihapus dari daftar aplikasi terinstal di Windows.
 
@@ -27,6 +27,7 @@ Buka **HubbyPDF** dari Start Menu setelah instalasi, atau jalankan versi portabe
 - Klik **Pilih**, lalu seret teks tambahan, sorotan, sketsa, atau tanda tangan yang dibuat dalam sesi ini. Goresan yang dibuat dalam satu penggunaan mode Tanda tangan ikut digeser bersama. Untuk memindahkan objek lagi, tetap gunakan dokumen yang sedang terbuka. Salinan PDF menyimpan posisi akhir sebagai konten halaman.
 - Dalam mode **Pilih**, klik kolom teks, dropdown, atau checkbox pada formulir AcroForm. Tekan **Enter** atau klik di luar kolom untuk menerapkan teks dan menjalankan aturan format serta kalkulasi formulir. Tekan **Esc** untuk membatalkan. **Ctrl+Shift+S** menyimpan salinan dengan kolom yang tetap bisa diisi.
 - Klik **Hapus**, lalu klik teks tambahan, sorotan, goresan sketsa, atau tanda tangan yang dibuat pada dokumen yang sedang terbuka. Klik salah satu goresan tanda tangan untuk menghapus seluruh tanda tangan. **Ctrl+Z** mengembalikan objek yang terakhir dihapus.
+- Pilih **File → Riwayat update** untuk melihat perubahan di setiap versi. Setelah update, daftar perubahan versi baru juga muncul sekali saat HubbyPDF dibuka.
 - **Ctrl+Z** membatalkan edit terakhir. **Esc** kembali ke mode Pilih. **Ctrl+Shift+S** menyimpan hasil sebagai file PDF terpisah.
 
 Versi awal mendukung penambahan objek pada halaman. Penggantian teks asli, OCR, pembukaan PDF yang membutuhkan kata sandi, dan tanda tangan digital berbasis sertifikat berada di luar cakupan versi ini.
@@ -49,7 +50,13 @@ Ekstrak [WiX Toolset 3.14.1 binaries](https://github.com/wixtoolset/wix3/release
 powershell -NoProfile -ExecutionPolicy Bypass -File ./build-installer.ps1 -Test
 ```
 
-MSI dibuat di `target/installer`. Naikkan versi di `Cargo.toml` dan sinkronkan `Cargo.lock` setiap kali merilis installer dengan isi baru. Versi yang lebih tinggi memberi MSI ProductCode baru agar Windows Installer dapat menggantikan versi lama.
+MSI dibuat di `target/installer`. Versi yang lebih tinggi memberi MSI ProductCode baru agar Windows Installer dapat menggantikan versi lama.
+
+### Versi dan riwayat update
+
+Catat setiap perubahan di `CHANGELOG.md` di bawah `## Belum dirilis`, satu poin per baris yang diawali `- `. Saat `build-installer.ps1` dijalankan dan bagian itu berisi poin, skrip menaikkan versi patch di `Cargo.toml` dan `Cargo.lock` secara otomatis (misalnya 0.1.6 → 0.1.7) dan mengubah bagian tersebut menjadi `## 0.1.7 (tanggal)`. Gunakan `-Bump minor` atau `-Bump major` untuk kenaikan yang lebih besar. Jika tidak ada poin baru, versi tetap dan installer dibuat ulang dengan versi yang sama.
+
+Riwayat ini tertanam di aplikasi. Setelah pengguna memperbarui HubbyPDF, pop-up berisi daftar perubahan sejak versi yang terakhir dipakai muncul sekali saat aplikasi dibuka. Pada instalasi baru pop-up tidak muncul. Seluruh riwayat bisa dibuka kapan saja lewat **File → Riwayat update**.
 
 
 

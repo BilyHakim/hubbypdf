@@ -131,7 +131,7 @@ pub fn save_theme(dark: bool) -> std::io::Result<()> {
     save_preference("theme", if dark { "dark" } else { "light" })
 }
 
-fn save_preference(name: &str, value: &str) -> std::io::Result<()> {
+pub fn save_preference(name: &str, value: &str) -> std::io::Result<()> {
     if let Some(path) = preference_file(name)
         && let Some(dir) = path.parent()
     {
