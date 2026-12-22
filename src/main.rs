@@ -52,6 +52,7 @@ const NEXT: u16 = 111;
 const ZOOM_OUT: u16 = 112;
 const ZOOM_IN: u16 = 113;
 const FIT: u16 = 114;
+const FIT_WIDTH: u16 = 115;
 const READ: u16 = 120;
 const TEXT: u16 = 121;
 const HIGHLIGHT: u16 = 122;
@@ -83,7 +84,15 @@ const MENU_BUTTONS: &[(u16, Label)] = &[
     (MENU_LANGUAGE, ("Bahasa", "Language")),
 ];
 const FIT_LABEL: Label = ("Pas jendela", "Fit window");
+const FIT_WIDTH_LABEL: Label = ("Pas lebar", "Fit width");
 const OPEN_LABEL: Label = ("Buka PDF…", "Open PDF…");
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Zoom {
+    Window,
+    Width,
+    Percent(u16),
+}
 
 #[derive(Clone, Copy, Default)]
 struct PaintColors {
@@ -182,6 +191,7 @@ const VIEW_COMMANDS: &[(u16, Label)] = &[
     (ZOOM_IN, ("&Perbesar\tCtrl++", "Zoom &in\tCtrl++")),
     (ZOOM_OUT, ("Per&kecil\tCtrl+-", "Zoom &out\tCtrl+-")),
     (FIT, ("&Pas ke jendela\tCtrl+0", "&Fit window\tCtrl+0")),
+    (FIT_WIDTH, ("Pas ke &lebar\tCtrl+2", "Fit &width\tCtrl+2")),
     (THEME, ("Tema &gelap", "&Dark theme")),
 ];
 const TOOLS: &[(u16, Label)] = &[
@@ -246,7 +256,7 @@ struct App {
     footer: i32,
     header: i32,
     resizing: bool,
-    zoom: Option<u16>,
+    zoom: Zoom,
     zoom_picker: HWND,
     page_picker: HWND,
     scrollbar: HWND,
@@ -300,7 +310,7 @@ impl App {
             footer: 28,
             header: chrome::HEADER,
             resizing: false,
-            zoom: None,
+            zoom: Zoom::Window,
             zoom_picker: HWND::default(),
             page_picker: HWND::default(),
             scrollbar: HWND::default(),
@@ -486,16 +496,27 @@ impl App {
             .min((area.bottom - area.top - 2.0 * PAGE_MARGIN).max(1.0) / h)
     }
 
+    fn page_scale(&self, (w, h): Point) -> f32 {
+        match self.zoom {
+            Zoom::Window => self.fit_scale((w, h)),
+            Zoom::Width => {
+                let area = self.viewport();
+                (area.right - area.left - 2.0 * PAGE_MARGIN).max(1.0) / w
+            }
+            Zoom::Percent(percent) => f32::from(percent) * self.actual_scale() / 100.0,
+        }
+    }
+
     fn actual_scale(&self) -> f32 {
         self.dpi * 96.0 / 72.0
     }
 
-    fn zoom_to(&mut self, hwnd: HWND, zoom: Option<u16>) -> Result<()> {
+    fn zoom_to(&mut self, hwnd: HWND, zoom: Zoom) -> Result<()> {
         self.zoom = zoom;
         self.drag = None;
         self.selection = None;
         self.gesture.clear();
-        if zoom.is_none() {
+        if !matches!(zoom, Zoom::Percent(_)) {
             self.pan_x = 0.0;
         }
         self.layout();
@@ -543,17 +564,23 @@ impl App {
                 let flag = |selected| MF_STRING | if selected { MF_CHECKED } else { MF_UNCHECKED };
                 AppendMenuW(
                     menu,
-                    flag(self.zoom.is_none()),
+                    flag(self.zoom == Zoom::Window),
                     1,
                     PCWSTR(wide(self.language.text(FIT_LABEL)).as_ptr()),
+                )?;
+                AppendMenuW(
+                    menu,
+                    flag(self.zoom == Zoom::Width),
+                    2,
+                    PCWSTR(wide(self.language.text(FIT_WIDTH_LABEL)).as_ptr()),
                 )?;
                 AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
                 for (i, level) in ZOOM_LEVELS.iter().enumerate() {
                     let label = wide(&format!("{level}%"));
                     AppendMenuW(
                         menu,
-                        flag(self.zoom == Some(*level)),
-                        i + 2,
+                        flag(self.zoom == Zoom::Percent(*level)),
+                        i + 3,
                         PCWSTR(label.as_ptr()),
                     )?;
                 }
@@ -572,8 +599,11 @@ impl App {
         };
         match picked {
             0 => Ok(()),
-            1 => self.zoom_to(hwnd, None),
-            n => self.zoom_to(hwnd, ZOOM_LEVELS.get((n - 2) as usize).copied()),
+            1 => self.zoom_to(hwnd, Zoom::Window),
+            2 => self.zoom_to(hwnd, Zoom::Width),
+            n => ZOOM_LEVELS
+                .get((n - 3) as usize)
+                .map_or(Ok(()), |&level| self.zoom_to(hwnd, Zoom::Percent(level))),
         }
     }
 
@@ -673,10 +703,7 @@ impl App {
             .page_sizes
             .iter()
             .map(|&(w, h)| {
-                let scale = self.zoom.map_or_else(
-                    || self.fit_scale((w, h)),
-                    |percent| f32::from(percent) * self.actual_scale() / 100.0,
-                );
+                let scale = self.page_scale((w, h));
                 let page = PageLayout {
                     top,
                     size: ((w * scale).round().max(1.0), (h * scale).round().max(1.0)),
@@ -1158,7 +1185,7 @@ impl App {
         self.tool = READ;
         self.signature = None;
         self.gesture.clear();
-        self.zoom = None;
+        self.zoom = Zoom::Window;
         self.drag = None;
         self.selection = None;
         self.selected_highlight = None;
@@ -1463,20 +1490,17 @@ impl App {
                     );
                 }
             }
-            ZOOM_OUT | ZOOM_IN | FIT => {
-                let current = self.zoom.map_or_else(
-                    || self.fit_scale(self.size) / self.actual_scale() * 100.0,
-                    f32::from,
-                );
-                let level = match id {
-                    ZOOM_IN => Some(
+            ZOOM_OUT | ZOOM_IN | FIT | FIT_WIDTH => {
+                let current = self.page_scale(self.size) / self.actual_scale() * 100.0;
+                let zoom = match id {
+                    ZOOM_IN => Zoom::Percent(
                         ZOOM_LEVELS
                             .iter()
                             .copied()
                             .find(|n| f32::from(*n) > current + 0.1)
                             .unwrap_or(500),
                     ),
-                    ZOOM_OUT => Some(
+                    ZOOM_OUT => Zoom::Percent(
                         ZOOM_LEVELS
                             .iter()
                             .rev()
@@ -1484,9 +1508,10 @@ impl App {
                             .find(|n| f32::from(*n) < current - 0.1)
                             .unwrap_or(25),
                     ),
-                    _ => None,
+                    FIT_WIDTH => Zoom::Width,
+                    _ => Zoom::Window,
                 };
-                self.zoom_to(hwnd, level)?;
+                self.zoom_to(hwnd, zoom)?;
             }
             UNDO => {
                 let previous = doc.index;
@@ -2465,10 +2490,11 @@ extern "system" fn window_proc(
             })
         });
         if let Some((button, zoom, language)) = current {
-            let label = zoom.map_or_else(
-                || format!("{}  ▾", language.text(FIT_LABEL)),
-                |level| format!("{level}%  ▾"),
-            );
+            let label = match zoom {
+                Zoom::Window => format!("{}  ▾", language.text(FIT_LABEL)),
+                Zoom::Width => format!("{}  ▾", language.text(FIT_WIDTH_LABEL)),
+                Zoom::Percent(level) => format!("{level}%  ▾"),
+            };
             unsafe {
                 let _ = SetWindowTextW(button, PCWSTR(wide(&label).as_ptr()));
             }
@@ -2681,6 +2707,7 @@ fn keyboard(hwnd: HWND, message: &MSG) -> bool {
             (VIRTUAL_KEY(0x53), true, _) if key_down(VK_SHIFT) => SAVE,
             (VIRTUAL_KEY(0x5A), true, false) => UNDO,
             (VIRTUAL_KEY(0x30) | VK_NUMPAD0, true, false) => FIT,
+            (VIRTUAL_KEY(0x32) | VK_NUMPAD2, true, false) => FIT_WIDTH,
             (VK_OEM_PLUS | VK_ADD, true, false) => ZOOM_IN,
             (VK_OEM_MINUS | VK_SUBTRACT, true, false) => ZOOM_OUT,
             (VK_PRIOR, false, false) => PREVIOUS,
@@ -3148,17 +3175,21 @@ fn verify_window_controls(engine: &'static Pdfium, source: &Path, links: &Path) 
         let area = app.viewport();
         assert_eq!(area.left, 0.0);
         assert_eq!(area.right, (app.width as i32 - app.scrollbar_width) as f32);
-        app.zoom_to(parent, Some(200))?;
+        app.zoom_to(parent, Zoom::Percent(200))?;
         let command = |id| WPARAM(id as usize);
         process_message(&mut app, parent, WM_COMMAND, command(NEXT), LPARAM(0))?;
         assert_eq!(app.doc.as_ref().unwrap().index, 1);
-        assert_eq!(app.zoom, Some(200));
+        assert_eq!(app.zoom, Zoom::Percent(200));
         process_message(&mut app, parent, WM_COMMAND, command(PREVIOUS), LPARAM(0))?;
         assert_eq!(app.doc.as_ref().unwrap().index, 0);
-        assert_eq!(app.zoom, Some(200));
+        assert_eq!(app.zoom, Zoom::Percent(200));
         MoveWindow(parent, 0, 0, 1100, 680, false)?;
         app.resize(parent)?;
-        app.zoom_to(parent, None)?;
+        app.zoom_to(parent, Zoom::Width)?;
+        let area = app.viewport();
+        let expected = area.right - area.left - 2.0 * PAGE_MARGIN;
+        assert!((app.pages[0].size.0 - expected).abs() <= 1.0);
+        app.zoom_to(parent, Zoom::Window)?;
         let wheel = |delta: i16| WPARAM((delta as u16 as usize) << 16);
         process_message(&mut app, parent, WM_MOUSEWHEEL, wheel(-120), LPARAM(0))?;
         assert!(app.scroll_y > 0.0);
@@ -3282,11 +3313,13 @@ fn verify_window_controls(engine: &'static Pdfium, source: &Path, links: &Path) 
 
         let mut indonesian_sign_width = 0;
         for (language, zoom, expected) in [
-            (Language::Indonesian, None, "Pas jendela  ▾"),
-            (Language::Indonesian, Some(120), "120%  ▾"),
-            (Language::English, Some(75), "75%  ▾"),
-            (Language::English, None, "Fit window  ▾"),
-            (Language::Indonesian, None, "Pas jendela  ▾"),
+            (Language::Indonesian, Zoom::Window, "Pas jendela  ▾"),
+            (Language::Indonesian, Zoom::Percent(120), "120%  ▾"),
+            (Language::English, Zoom::Percent(75), "75%  ▾"),
+            (Language::English, Zoom::Window, "Fit window  ▾"),
+            (Language::English, Zoom::Width, "Fit width  ▾"),
+            (Language::Indonesian, Zoom::Width, "Pas lebar  ▾"),
+            (Language::Indonesian, Zoom::Window, "Pas jendela  ▾"),
         ] {
             APP.with(|state| {
                 let mut state = state.borrow_mut();
@@ -3367,7 +3400,7 @@ fn verify_window_controls(engine: &'static Pdfium, source: &Path, links: &Path) 
             let release =
                 |app: &mut App, click| process_message(app, parent, WM_LBUTTONUP, WPARAM(0), click);
             app.open(parent, links.to_owned())?;
-            app.zoom_to(parent, Some(100))?;
+            app.zoom_to(parent, Zoom::Percent(100))?;
 
             let named = click_at(app, (156.0 / 595.0, 70.0 / 842.0));
             let outside = click_at(app, (0.6, 0.2));
@@ -3396,7 +3429,7 @@ fn verify_window_controls(engine: &'static Pdfium, source: &Path, links: &Path) 
             assert_eq!(page_picker::selection(app.page_picker), Some(1));
             let offset = app.scroll_y - app.pages[1].top + f64::from(PAGE_MARGIN);
             assert!((offset - 342.0 * f64::from(app.actual_scale())).abs() < 2.0);
-            assert_eq!(app.zoom, Some(100));
+            assert_eq!(app.zoom, Zoom::Percent(100));
             assert!(!app.doc.as_ref().unwrap().dirty());
 
             app.go_to_page(parent, 0)?;

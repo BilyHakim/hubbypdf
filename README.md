@@ -18,7 +18,7 @@ Buka **HubbyPDF** dari Start Menu setelah instalasi, atau jalankan versi portabe
 - Pilih **File → PDF terakhir dibuka** untuk membuka kembali salah satu dari 10 PDF terakhir. Daftar disimpan secara lokal dan tetap tersedia setelah aplikasi ditutup.
 - Gulir dengan **roda mouse**, **touchpad**, atau **panah atas/bawah** untuk membaca halaman secara berurutan. Seret bilah gulir di sisi kanan untuk berpindah cepat. Nomor halaman mengikuti posisi gulir. Gunakan **Page Up / Page Down** untuk langsung pindah halaman.
 - Dalam mode **Pilih**, kursor berubah menjadi ikon tangan di atas tautan internal. Klik tautan di daftar isi untuk langsung menuju bagian yang dirujuk.
-- Pilih zoom **25%–500%** atau **Pas jendela** di kanan bawah, atau gunakan **Ctrl+roda mouse**. **100%** berarti ukuran aktual PDF pada skala Windows. Gunakan **panah kiri/kanan** untuk menggeser tampilan saat halaman lebih lebar dari area baca.
+- Pilih zoom **25%–500%** **Pas jendela**, atau **Pas lebar** (**Ctrl+2**) di kanan bawah, atau gunakan **Ctrl+roda mouse**. **100%** berarti ukuran aktual PDF pada skala Windows. Gunakan **panah kiri/kanan** untuk menggeser tampilan saat halaman lebih lebar dari area baca.
 - Klik nomor halaman di kiri bawah untuk membuka daftar dengan mini preview, lalu pilih halaman yang ingin dibuka.
 - Klik **Teks**, lalu klik posisi pada halaman. Ketik teks Latin dasar berukuran 14 pt dan tekan **Enter** untuk menempatkannya. **Esc** membatalkan teks yang masih diketik.
 - Klik **Teks**, **Sketsa**, atau **Tanda tangan** untuk memilih warna dari sampel warna di menu alat. Menu **Bentuk** memuat pilihan bentuk dan warna sekaligus. Tiap alat mengingat warna terakhirnya selama aplikasi terbuka.

@@ -7,6 +7,10 @@ baru sekali dalam pop-up setelah update, dan semua riwayat di menu **File → Ri
 
 ## Belum dirilis
 
+## 0.1.7 (2026-12-22)
+
+- Pilihan zoom baru "Pas lebar" (Ctrl+2) yang menyesuaikan halaman dengan lebar jendela.
+
 ## 0.1.6 (2026-12-18)
 
 - Logo dan ikon aplikasi baru.
