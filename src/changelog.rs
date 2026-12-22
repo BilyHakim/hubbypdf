@@ -7,9 +7,9 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const SEEN_FILE: &str = "seen-version";
 const HISTORY_LIMIT: usize = 8;
 
-type Version = (u32, u32, u32);
+pub type Version = (u32, u32, u32);
 
-fn parse_version(text: &str) -> Option<Version> {
+pub fn parse_version(text: &str) -> Option<Version> {
     let mut parts = text.trim().split('.').map(|part| part.parse().ok());
     let version = (parts.next()??, parts.next()??, parts.next()??);
     parts.next().is_none().then_some(version)

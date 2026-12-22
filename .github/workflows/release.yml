@@ -1,0 +1,54 @@
+# Builds the MSI and publishes a GitHub Release when a version tag (v1.2.3) is pushed.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag matches Cargo.toml
+        shell: pwsh
+        run: |
+          $version = (Select-String -LiteralPath Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' |
+            Select-Object -First 1).Matches.Groups[1].Value
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "Tag $env:GITHUB_REF_NAME berbeda dengan versi $version di Cargo.toml."
+          }
+          $notes = [regex]::Match((Get-Content -Raw -Encoding utf8 CHANGELOG.md),
+            "(?ms)^## $([regex]::Escape($version))\b[^\n]*\n(.*?)(?=^## |\z)").Groups[1].Value.Trim()
+          if (!$notes) { throw "CHANGELOG.md belum punya catatan untuk $version." }
+          Set-Content -Encoding utf8 -LiteralPath release-notes.md -Value $notes
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Download WiX 3.14.1
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force target | Out-Null
+          Invoke-WebRequest https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip -OutFile target/wix314.zip
+          if ((Get-FileHash target/wix314.zip -Algorithm SHA256).Hash -ne '6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31') {
+            throw 'Checksum WiX berbeda.'
+          }
+          Expand-Archive target/wix314.zip target/wix314
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          ./build-installer.ps1
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME "target/installer/HubbyPDF-$env:VERSION-x64.msi" `
+            --title "HubbyPDF $env:VERSION" --notes-file release-notes.md --verify-tag
+          if ($LASTEXITCODE -ne 0) { throw 'Gagal menerbitkan release.' }

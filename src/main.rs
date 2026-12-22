@@ -9,6 +9,7 @@ mod page_picker;
 mod pdf;
 mod recent;
 mod scrollbar;
+mod update;
 
 use std::{
     borrow::Cow,
@@ -72,6 +73,7 @@ const INDONESIAN: u16 = 144;
 const ENGLISH: u16 = 145;
 const PAGE_PICKER: u16 = 146;
 const WHATS_NEW: u16 = 147;
+const CHECK_UPDATE: u16 = 148;
 const FIRST_RECENT_PDF: u16 = 200;
 const FILE_RECENT_POSITION: i32 = 1;
 const MENU_ROW: i32 = 28;
@@ -176,6 +178,7 @@ const FILE_COMMANDS: &[(u16, Label)] = &[
             "&Save a copy…\tCtrl+Shift+S",
         ),
     ),
+    (CHECK_UPDATE, ("&Cek update…", "&Check for updates…")),
     (WHATS_NEW, ("&Riwayat update…", "&Update history…")),
     (EXIT, ("&Keluar", "E&xit")),
 ];
@@ -1383,6 +1386,10 @@ impl App {
             }
             return Ok(());
         }
+        if id == CHECK_UPDATE {
+            update::check(hwnd, true);
+            return Ok(());
+        }
         if id == WHATS_NEW {
             show_release_notes(hwnd, self.language, &changelog::history(), false);
             return Ok(());
@@ -2502,6 +2509,16 @@ extern "system" fn window_proc(
         }
         return LRESULT(0);
     }
+    if message == update::WM_UPDATE_CHECKED {
+        let language = APP.with(|state| {
+            let state = state.try_borrow().ok()?;
+            state.as_ref().map(|app| app.language)
+        });
+        if let Some(language) = language {
+            update::report(hwnd, language, wparam.0 != 0, lparam.0);
+        }
+        return LRESULT(0);
+    }
     if message == WM_GETMINMAXINFO {
         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96) as i32;
         let info = unsafe { &mut *(lparam.0 as *mut MINMAXINFO) };
@@ -3033,6 +3050,7 @@ fn run(language: Language) -> Result<()> {
             show_release_notes(hwnd, language, &notes, true);
         }
         let _ = SetFocus(focus);
+        update::check(hwnd, false);
         let mut message = MSG::default();
         loop {
             match GetMessageW(&mut message, None, 0, 0).0 {

@@ -7,6 +7,11 @@ baru sekali dalam pop-up setelah update, dan semua riwayat di menu **File → Ri
 
 ## Belum dirilis
 
+## 0.1.8 (2026-12-22)
+
+- HubbyPDF mengecek versi terbaru di GitHub saat dibuka dan menawarkan halaman unduhannya.
+- Menu baru File → Cek update untuk mengecek versi kapan saja.
+
 ## 0.1.7 (2026-12-22)
 
 - Pilihan zoom baru "Pas lebar" (Ctrl+2) yang menyesuaikan halaman dengan lebar jendela.

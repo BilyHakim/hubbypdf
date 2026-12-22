@@ -2,11 +2,37 @@
 
 Pembaca dan penyunting PDF lokal untuk Windows x64. HubbyPDF menggunakan Rust, kontrol Win32, Direct2D untuk menampilkan halaman, dan PDFium untuk membaca serta menyimpan PDF. Aplikasi merender halaman yang terlihat dan membatasi tiap bitmap hingga 4.096 piksel pada sisi terpanjang dan sekitar 9,5 juta piksel secara keseluruhan.
 
+![Tampilan utama HubbyPDF](docs/images/tampilan-utama.png)
+
+## Contoh penggunaan
+
+Buka [docs/contoh.pdf](docs/contoh.pdf), dokumen fiktif berisi daftar isi bertautan dan formulir, lalu coba langkah di bawah. Dari folder proyek, versi portabel bisa langsung membukanya:
+
+```powershell
+./target/HubbyPDF/HubbyPDF.exe docs/contoh.pdf
+```
+
+### Menyorot, membuat sketsa, dan tanda tangan
+
+Pilih **Sorot**, **Sketsa**, atau **Tanda tangan**, lalu seret di halaman. Simpan hasilnya sebagai salinan dengan **Ctrl+Shift+S**.
+
+![Halaman dengan sorotan, sketsa, dan tanda tangan](docs/images/anotasi.png)
+
+### Mengisi formulir dalam tema gelap
+
+Klik **Tema**, buka halaman formulir, lalu klik kolom yang ingin diisi. Gambar ini memakai zoom **Pas lebar**.
+
+![Formulir PDF dalam tema gelap](docs/images/formulir-gelap.png)
+
 ## Instalasi di Windows
 
-Jalankan `HubbyPDF-0.1.6-x64.msi` pada Windows 10 atau 11 x64. Untuk memperbarui, tutup HubbyPDF lalu jalankan MSI versi yang lebih baru. Windows Installer akan mengganti versi lama secara otomatis. Installer memerlukan izin administrator dan memasang HubbyPDF ke Program Files, menambahkan shortcut ke Start Menu, serta mendaftarkannya sebagai pembuka PDF.
+Unduh berkas `HubbyPDF-<versi>-x64.msi` dari [halaman Releases](https://github.com/BilyHakim/hubbypdf/releases/latest), lalu jalankan pada Windows 10 atau 11 x64. Untuk memperbarui, tutup HubbyPDF lalu jalankan MSI versi yang lebih baru. Windows Installer akan mengganti versi lama secara otomatis. Installer memerlukan izin administrator dan memasang HubbyPDF ke Program Files, menambahkan shortcut ke Start Menu, serta mendaftarkannya sebagai pembuka PDF.
 
 Untuk menjadikan HubbyPDF pembuka PDF default, buka **Settings → Apps → Default apps**, cari `.pdf`, lalu pilih **HubbyPDF**. Aplikasi dapat dihapus dari daftar aplikasi terinstal di Windows.
+
+## Cek update
+
+Saat dibuka, HubbyPDF menanyakan versi terbaru ke GitHub Releases. Jika ada versi yang lebih baru, aplikasi menawarkan untuk membuka halaman unduhannya. Tidak ada yang diunduh atau dipasang otomatis. Jika Anda memilih **No**, versi itu tidak ditawarkan lagi saat aplikasi dibuka. Untuk mengecek kapan saja, pilih **File → Cek update**. Tanpa internet, aplikasi tetap berjalan seperti biasa. Pengecekan ini hanya meminta informasi rilis dan tidak mengirim isi maupun nama PDF.
 
 ## Membuka aplikasi
 
@@ -55,6 +81,18 @@ MSI dibuat di `target/installer`. Versi yang lebih tinggi memberi MSI ProductCod
 ### Versi dan riwayat update
 
 Catat setiap perubahan di `CHANGELOG.md` di bawah `## Belum dirilis`, satu poin per baris yang diawali `- `. Saat `build-installer.ps1` dijalankan dan bagian itu berisi poin, skrip menaikkan versi patch di `Cargo.toml` dan `Cargo.lock` secara otomatis (misalnya 0.1.6 → 0.1.7) dan mengubah bagian tersebut menjadi `## 0.1.7 (tanggal)`. Gunakan `-Bump minor` atau `-Bump major` untuk kenaikan yang lebih besar. Jika tidak ada poin baru, versi tetap dan installer dibuat ulang dengan versi yang sama.
+
+### Menerbitkan release
+
+1. Jalankan `build-installer.ps1 -Test` supaya versi naik dan catatannya tercatat, lalu commit.
+2. Buat tag yang sama dengan versi di `Cargo.toml`, lalu push:
+
+```powershell
+git tag v0.1.8
+git push origin main v0.1.8
+```
+
+Workflow [Release](.github/workflows/release.yml) membangun MSI di GitHub Actions dan menerbitkannya sebagai release. Aplikasi yang sudah terpasang akan menawarkan versi tersebut.
 
 Riwayat ini tertanam di aplikasi. Setelah pengguna memperbarui HubbyPDF, pop-up berisi daftar perubahan sejak versi yang terakhir dipakai muncul sekali saat aplikasi dibuka. Pada instalasi baru pop-up tidak muncul. Seluruh riwayat bisa dibuka kapan saja lewat **File → Riwayat update**.
 
